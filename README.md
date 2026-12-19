@@ -88,6 +88,14 @@ sh /sdcard/KernelSU/verify.sh    # 软重启后检查（预期 VERIFY_OK）
 sh /sdcard/KernelSU/clean.sh     # 临时 root 仍在时清理模块/root 运行时并重启
 ```
 
+> **WLZ 兼容处理**：软重启前 `setup.sh` 会把 `/dev/.dd_done` 指向 `/dev/null`。WLZ 上
+> zygote64 遇到继承的非白名单 fd 会在 `FileDescriptorTable::Create` 触发 `ZygoteFailure`
+> 并导致 bootfail 重启；指向 allowlisted 的 `/dev/null` 可规避该问题。
+>
+> **ZygiskNext 许可提示**：ZygiskNext 1.5.3 自 v4-0.9.2 起为 All Rights Reserved（禁止再分发），
+> 公开 Release 归档不包含它；请从官方发布页获取 `ZygiskNext-1.5.3.zip` 放到
+> `release_sdcard/module/` 后再使用。
+
 详细命令（单次切域、策略运维、RW 通道、guard 模式）见 [docs/使用说明.md](docs/使用说明.md)。
 
 ## 4. 从源码构建
@@ -185,6 +193,7 @@ python3 tools/verify_ko.py bin/ksu_wlz_bitmap_fdchan.ko --strict-cfi \
   - `src/cve_gate_direct`：**Apache-2.0**（派生自 `qwe28256/IonStack-HW`，含 KernelSnitch
     Apache-2.0 头文件；见该目录 `LICENSE` / `NOTICE` / `README.md`）；
   - 两类组件作为独立程序/聚合分发，Apache-2.0 代码**不**按 GPL-2.0 再许可。
-- 归属：KernelSU 上游（GPL-2.0）、HBN-AL10 KernelSU（`seele0019`，GPL-2.0）、
-  IonStack-HW（`qwe28256`，Apache-2.0，含其 NOTICE 列出的上游项目）。第三方二进制与
-  模块（KernelSU/LSPosed/ZygiskNext/Magic Mount-rs 等）不纳入 git，请从官方渠道获取并遵守其许可。
+- 归属：KernelSU 上游（GPL-2.0-only 内核部分 / GPL-3.0-or-later userspace）、
+  HBN-AL10 KernelSU（`seele0019`，GPL-2.0）、IonStack-HW（`qwe28256`，Apache-2.0，
+  含其 NOTICE 列出的上游项目）。第三方二进制与模块不纳入 git；公开 Release 归档
+  不包含 ZygiskNext（All Rights Reserved，禁止再分发），请从官方发布页获取。

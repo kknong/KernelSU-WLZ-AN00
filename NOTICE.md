@@ -74,15 +74,17 @@ Portions of this software are based on:
 
 ## 6. 第三方二进制（不纳入 git，见 `.gitignore`）
 
-`release_sdcard/` 一键包中附带以下第三方组件，仅用于本机研究环境，版权归各自作者所有，
-请从官方渠道获取并遵守其许可证：
+`release_sdcard/` 一键包运行时需要以下第三方组件，版权归各自作者所有；本仓库不提交它们，
+公开 Release 归档也**不包含 ZygiskNext**，请从官方渠道获取并遵守其许可证：
 
 - KernelSU Manager APK / ksud / bootctl（KernelSU 上游 userspace，**GPL-3.0-or-later**；
   内核模块部分为 GPL-2.0-only）
 - LSPosed Manager APK / LSPosed 模块 2.2.3（GPL-3.0，LSPosed 项目）
-- ZygiskNext 1.5.3 模块（GPL-3.0，ZygiskNext 项目）
-- Magic Mount-rs 模块（按其上游许可证）
+- Magic Mount-rs 模块（GPL-3.0，按其上游文件头声明）
 - busybox（GPL-2.0-only）
+- **ZygiskNext 1.5.3 模块**：自 v4-0.9.2 起为 **All Rights Reserved**（Zygisk Next
+  developers；禁止修改、再分发与抽取），**不随本仓库或公开 Release 归档分发**；
+  请从官方发布页下载 `ZygiskNext-1.5.3.zip` 并放到 `release_sdcard/module/` 后使用。
 
 ## 7. 安全与合规
 

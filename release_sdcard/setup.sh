@@ -202,6 +202,11 @@ done
 [ "$ROOT_OK" -eq 1 ] || die "temporary root test failed (su uid != 0). Reboot and rerun."
 
 say "--- [3] installing userspace/modules (root) ---"
+# Work around WLZ zygote allowlist crash: if init leaks a non-allowlisted
+# /dev/.dd_done fd across zygote exec, zygote64 aborts in
+# FileDescriptorTable::Create (ZygoteFailure) and bootfail reboots the phone.
+# Point /dev/.dd_done at allowlisted /dev/null so any inherited fd is harmless.
+"$SU_TMP" -c "rm -f /dev/.dd_done 2>/dev/null; ln -s /dev/null /dev/.dd_done 2>/dev/null" 2>/dev/null
 run_as_root "sh $PKG/internal/root_setup.sh"
 _rc=$?
 [ "$_rc" -eq 0 ] || die "root_setup failed rc=$_rc"
@@ -219,6 +224,7 @@ say "--- [4] success; cleaning staging and requesting soft reboot ---"
 cleanup_tmp
 sync
 if [ -x /data/adb/su ]; then
+    /data/adb/su -c "rm -f /dev/.dd_done 2>/dev/null; ln -s /dev/null /dev/.dd_done 2>/dev/null" 2>/dev/null
     /data/adb/su -c "/data/adb/ksu/bin/ksud soft-reboot" 2>&1 | tee -a "$LOG"
 else
     die "installed /data/adb/su missing"

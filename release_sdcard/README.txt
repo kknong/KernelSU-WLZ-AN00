@@ -26,7 +26,8 @@ aShell 等）执行脚本。所有脚本和二进制都在本目录；不需要 
      运行策略健康检查（avcback + %sys 判定），并保留常驻 RW 通道；
    - 安装 boot service.d 钩子（下一 boot 修正管理器 cache 目录权限并运行
      guard）；
-   - 清理自己的暂存文件，然后自动执行 `ksud soft-reboot`。设备用户态重启，
+   - 清理自己的暂存文件，把 `/dev/.dd_done` 指向 `/dev/null`（规避 WLZ zygote64
+     非白名单 fd 继承崩溃），然后自动执行 `ksud soft-reboot`。设备用户态重启，
      内核临时 root 保留，ZN/LSPosed 随新用户态启动。
    - root 阶段完成后用 `ksud --self-check` 校验内核 uapi_version=7。
 
@@ -144,8 +145,11 @@ SHA256SUMS                    包内文件 SHA-256 清单
 - 本包脚本（setup/clean/verify/internal/guard 等）与 kernelsu.ko 相关源码按 GPL-2.0 提供；
 - 提权载荷 cve_gate.so / load_ko 派生自 qwe28256/IonStack-HW（Apache-2.0），
   按 Apache-2.0 分发（详见仓库 src/cve_gate_direct/LICENSE 与 NOTICE）；
-- KernelSU 管理器/LSPosed/ZygiskNext/Magic Mount-rs 等第三方组件版权归各自作者所有，
+- KernelSU 管理器/LSPosed/Magic Mount-rs/busybox 等第三方组件版权归各自作者所有，
   请遵守其许可证；完整归属与许可全文见仓库 NOTICE.md、LICENSE 与 LICENSES/。
+- 注意：ZygiskNext 1.5.3 自 v4-0.9.2 起为 All Rights Reserved（禁止再分发），
+  公开 Release 归档不包含它；请从官方发布页获取 ZygiskNext-1.5.3.zip 放入
+  module/ 目录后再执行 setup.sh。
 
 五、恢复/错误
 -------------

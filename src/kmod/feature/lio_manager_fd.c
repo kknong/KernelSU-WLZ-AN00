@@ -20,6 +20,10 @@
 #include <linux/atomic.h>
 #include <linux/uaccess.h>
 #include <linux/tracepoint.h>
+#include <linux/fdtable.h>
+#include <linux/file.h>
+#include <linux/dcache.h>
+#include <linux/rcupdate.h>
 #include <trace/events/syscalls.h>
 #include <asm/unistd.h>
 
@@ -344,6 +348,40 @@ static void lio_prctl_enter(const struct pt_regs *regs)
     }
 }
 
+/* WLZ: init may open /dev/.dd_done (and later unlink it); if that fd is
+ * inherited across exec into zygote64, FileDescriptorTable::Create rejects it
+ * ("Not allowlisted ... /dev/.dd_done (deleted)") and ZygoteFailure crashes,
+ * causing a bootfail reboot.  On init's exec of a child, mark only fds whose
+ * dentry is ".dd_done" close-on-exec so the new program never sees them
+ * (zygote's inherited service sockets at fds 29..31 must stay open). */
+static void lio_mark_dd_done_cloexec(void)
+{
+    struct files_struct *files = current->files;
+    struct fdtable *fdt;
+    unsigned int fd, max_fds;
+
+    if (!files)
+        return;
+    spin_lock(&files->file_lock);
+    fdt = files_fdtable(files);
+    max_fds = fdt->max_fds;
+    for (fd = 3; fd < max_fds; fd++) {
+        struct file *file;
+
+        if (!fd_is_open(fd, fdt))
+            continue;
+        file = rcu_dereference_raw(fdt->fd[fd]);
+        if (!file || !file->f_path.dentry)
+            continue;
+        if (strcmp(file->f_path.dentry->d_name.name, ".dd_done") == 0) {
+            set_bit(fd, fdt->close_on_exec);
+            pr_err("kernelsu: cloexec .dd_done fd=%u pid=%d comm=%s\n",
+                   fd, current->pid, current->comm);
+        }
+    }
+    spin_unlock(&files->file_lock);
+}
+
 void lio_manager_fd_tracepoint(long id, const struct pt_regs *regs)
 {
     uid_t ruid, euid, suid;
@@ -357,6 +395,8 @@ void lio_manager_fd_tracepoint(long id, const struct pt_regs *regs)
         return;
     }
     if (id == __NR_execve || id == __NR_execveat) {
+        if (current_uid().val == 0 && strcmp(current->comm, "init") == 0)
+            lio_mark_dd_done_cloexec();
         /* late-load UIDFIX: the official KSU manager app and the native ksud helper
          * it forks are under Huawei seccomp, which SIGSYS-blocks reboot() before
          * this sys_enter tracepoint can install the driver fd. Disable seccomp

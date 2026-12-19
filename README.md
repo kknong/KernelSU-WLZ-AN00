@@ -117,6 +117,10 @@ bash src/kmod/build_ko42.sh
 目标配置与构建期额外宏见 `src/kmod/build_ko42.sh` 与 `tools/wlz_target.config`。
 注意 kbuild 不接受含空格的 `KSRC` 路径；若源码目录路径带空格，可先
 `mount --bind "<src>" /root/ksrc42` 再以 `KSRC=/root/ksrc42` 构建。
+> 必须使用 `Kernel Source Code/LIO-AL00_HarmonyOS4.2.0_Opensource/Code_Opensource/kernel`
+> 这份 4.2.0 源码树（与目标 ABI 一致，`struct mutex` 为 32 字节）；不要使用含
+> `CONFIG_HW_VIP_THREAD` 字段的其它内核副本（`struct mutex` 40 字节，会导致
+> task_work/su 授权在真机失效）。
 
 ### 4.2 提权载荷与加载器（`src/cve_gate_direct`）
 
@@ -170,7 +174,7 @@ python3 tools/verify_ko.py bin/ksu_wlz_bitmap_fdchan.ko --strict-cfi \
   `__cfi_check` + `.cfi_jt` 66）。
 - 最终产物哈希（`bin/` 与 `release_sdcard/bin/` 字节一致）：
   - `cve_gate.so` sha256 `2f2fd8777ecfe16949c5a2353f70f09a40fc02ad2e21a62d0585f863be8a4737`
-  - `kernelsu.ko` sha256 `6b2791fdc9ec39d0baea699a624ec3601e6b5e687a42f0e4f142969b6556269a`
+  - `kernelsu.ko` sha256 `0056db286024ebd63d00a5559f739228f1e7cc62edfd956ada2a7d60c38c7943`
   - `su_fdchan` sha256 `933cd22ae66a309348ab7ac509ea892170d45541e852a26e0dfae9ded421d4ee`
   - `load_ko` sha256 `731b63752d031da881ea3a1770ee5f2a1195f4cc263193e0757dfe7fbe50ce04`
   - `guard_runtime.sh` sha256 `b24f4cb665c3eb238cde6583eb6214b4b3c3c0a742d813ad3cd8fcac51ba5f51`

@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Modified from IonStack-HW (Copyright 2026 qwe28256, Apache-2.0) for WLZ-AN00 KernelSU. */
 /*
  * fops 鈥?CFI helpers + try_cfi_stage cred/fk3/rootsvc orchestration.
  * Layer: orchestration.

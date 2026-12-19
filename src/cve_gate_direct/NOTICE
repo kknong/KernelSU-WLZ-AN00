@@ -1,0 +1,22 @@
+IonStack-HW
+Copyright 2026 qwe28256 (https://github.com/qwe28256)
+
+This product includes software developed by qwe28256
+
+Portions of this software are based on:
+- https://github.com/sarabpal-dev/IonStack-S22U
+- NebuSec/CyberMeowfia — IonStack/CVE-2026-43499/exploit (Apache-2.0)
+  https://github.com/NebuSec/CyberMeowfia/tree/b850d3bddc74c3328d5fbcc0568d21962b55d949/IonStack/CVE-2026-43499/exploit
+- BuSung-dev/CVE-2026-43499-S25U (Apache-2.0)
+  https://github.com/BuSung-dev/CVE-2026-43499-S25U
+- F-19-F/IonStackQuest3
+  https://github.com/F-19-F/IonStackQuest3
+
+Modifications for this repository (WLZ-AN00 KernelSU adaptation):
+- Adapted from IonStack-HW's WLZ-AN00 target for the direct-load chain and the
+  release_sdcard one-click package; added build_embed.sh and extract_blobs.py.
+- File-level changes relative to IonStack-HW are recorded in git history and
+  in the source tree under src/.
+- The KernelSnitch headers under src/kernelsnitch/ are vendored from the
+  upstream KernelSnitch project (Apache-2.0); see src/kernelsnitch/LICENSE and
+  the copyright notices in each file.

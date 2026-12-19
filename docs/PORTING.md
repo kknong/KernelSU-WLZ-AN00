@@ -2,6 +2,8 @@
 
 > 目标设备：HUAWEI nova 6 5G（WLZ-AN00）/ HarmonyOS 4.2.0.121 / Kernel 5.10.43（Kirin 990）
 > 参考项目：HBN-AL10（`seele0019/CVE-2026-43499-HBN-AL10-KernelSU`，Kirin9010 / 5.10.43 / 172SP2C00）
+> 许可与归属：本仓库按组件区分许可（`src/kmod`/`src/userspace` 等 GPL-2.0；
+> `src/cve_gate_direct` Apache-2.0，派生自 `qwe28256/IonStack-HW`），详见仓库 `NOTICE.md`。
 > 本文记录 HBN 方案的移植/适配结论与当前工程基线（2026-12-19）。早期阶段 A/B/C 评估（2026-12-13）
 > 已被 step11–step15 推翻，旧文档 `阶段C_直载链评估.md` 已删除；过程留档见
 > `开发历程与弯路.md` 与 `HBN偏差审计.md`。

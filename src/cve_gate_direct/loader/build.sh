@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Modified from IonStack-HW (Copyright 2026 qwe28256, Apache-2.0) for WLZ-AN00 KernelSU.
 # Build load_ko (kernel module loader) for the bitmap ko.
 # Usage: ANDROID_NDK=/path/to/ndk/toolchains/llvm/prebuilt/<host> bash build.sh
 set -e

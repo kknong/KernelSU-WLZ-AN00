@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Modified from IonStack-HW (Copyright 2026 qwe28256, Apache-2.0) for WLZ-AN00 KernelSU.
 # Rebuild the embedded payload blobs from source:
 #   build/embed/hu_arm64        <- src/targets/WLZ-AN00/hu.c
 #   build/embed/cve_exp64_arm64 <- src/targets/WLZ-AN00/exp64/{main,stack}.c

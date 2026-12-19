@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Modified from IonStack-HW (Copyright 2026 qwe28256, Apache-2.0) for WLZ-AN00 KernelSU.
 # Build the direct-load privilege payload (cve_gate.so).
 # Usage: ANDROID_NDK=/path/to/ndk/toolchains/llvm/prebuilt/<host> bash build.sh [baseline|direct]
 set -e

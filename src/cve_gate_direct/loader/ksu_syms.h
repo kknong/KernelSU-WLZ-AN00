@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Modified from IonStack-HW (Copyright 2026 qwe28256, Apache-2.0) for WLZ-AN00 KernelSU. */
 /* auto-generated for BakaSU on WLZ-AN00 (kernel 5.10.43) */
 #ifndef KSU_SYMS_WLZ_H
 #define KSU_SYMS_WLZ_H

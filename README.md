@@ -48,7 +48,8 @@
 .
 ├── README.md                    本文件
 ├── LICENSE                      GPL-2.0（KernelSU 内核模块 fork 许可证）
-├── NOTICE.md                    第三方组件、HBN 参考与合规说明
+├── NOTICE.md                    组件许可、HBN/IonStack-HW/KernelSU 归属与合规说明
+├── LICENSES/                    GPL-2.0.txt、Apache-2.0.txt 许可全文
 ├── .gitignore                   构建/二进制/本地日志忽略规则
 ├── docs/
 │   ├── 使用说明.md               设备端一键包操作与运维命令
@@ -177,5 +178,11 @@ python3 tools/verify_ko.py bin/ksu_wlz_bitmap_fdchan.ko --strict-cfi \
 
 - 本项目仅用于**自有设备的本地安全研究**；不提供任何绕过授权/攻击他人设备的能力。
 - 内核级 root 会削弱系统安全边界；设备重启后模块消失，请按需 `clean.sh`。
-- 内核模块 fork 自 KernelSU（GPL-2.0，见 `LICENSE`）；第三方组件与 HBN 参考说明见
-  [NOTICE.md](NOTICE.md)。发布前请自行确认各第三方二进制/参考项目的许可证合规。
+- **许可按组件区分**（详见 [NOTICE.md](NOTICE.md) 与 `LICENSES/`）：
+  - `src/kmod`、`src/userspace`、`src/tests`、`tools`、`release_sdcard` 脚本、`docs`：**GPL-2.0**；
+  - `src/cve_gate_direct`：**Apache-2.0**（派生自 `qwe28256/IonStack-HW`，含 KernelSnitch
+    Apache-2.0 头文件；见该目录 `LICENSE` / `NOTICE` / `README.md`）；
+  - 两类组件作为独立程序/聚合分发，Apache-2.0 代码**不**按 GPL-2.0 再许可。
+- 归属：KernelSU 上游（GPL-2.0）、HBN-AL10 KernelSU（`seele0019`，GPL-2.0）、
+  IonStack-HW（`qwe28256`，Apache-2.0，含其 NOTICE 列出的上游项目）。第三方二进制与
+  模块（KernelSU/LSPosed/ZygiskNext/Magic Mount-rs 等）不纳入 git，请从官方渠道获取并遵守其许可。

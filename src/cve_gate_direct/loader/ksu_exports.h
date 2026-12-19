@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Modified from IonStack-HW (Copyright 2026 qwe28256, Apache-2.0) for WLZ-AN00 KernelSU. */
 /* auto-generated from target 4.2.0.121 Image export_names.txt (2026-12-16) */
 #ifndef KSU_EXPORTS_H
 #define KSU_EXPORTS_H

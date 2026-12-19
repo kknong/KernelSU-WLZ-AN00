@@ -139,7 +139,15 @@ SHA256SUMS                    包内文件 SHA-256 清单
   App 修改本目录。
 - 内核级 root 会削弱系统安全边界；临时 root 会话结束后请运行 clean.sh。
 
-四、恢复/错误
+四、许可与归属
+-------------
+- 本包脚本（setup/clean/verify/internal/guard 等）与 kernelsu.ko 相关源码按 GPL-2.0 提供；
+- 提权载荷 cve_gate.so / load_ko 派生自 qwe28256/IonStack-HW（Apache-2.0），
+  按 Apache-2.0 分发（详见仓库 src/cve_gate_direct/LICENSE 与 NOTICE）；
+- KernelSU 管理器/LSPosed/ZygiskNext/Magic Mount-rs 等第三方组件版权归各自作者所有，
+  请遵守其许可证；完整归属与许可全文见仓库 NOTICE.md、LICENSE 与 LICENSES/。
+
+五、恢复/错误
 -------------
 - 提权失败：重启后重新执行 setup.sh。
 - 安装失败在 guard/模块阶段：查看 /sdcard/KernelSU/install.log；临时 root

@@ -1,0 +1,26 @@
+# Build outputs / binaries
+*.o
+*.cmd
+*.ko
+*.so
+*.mod
+*.mod.c
+*.lto.o
+Module.symvers
+modules.order
+__pycache__/
+*.pyc
+
+# Local final artifacts kept on disk (not committed)
+/bin/
+/release_sdcard/bin/
+/release_sdcard/managers/
+/release_sdcard/module/
+/release_sdcard/SHA256SUMS
+
+# Local logs, backups, screenshots, temporary files
+*.log
+*.bak*
+*.pre_*
+*.png
+/tmp/

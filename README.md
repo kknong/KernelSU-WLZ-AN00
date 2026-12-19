@@ -1,0 +1,181 @@
+# WLZ-AN00 KernelSU 适配（HarmonyOS 4.2.0.121 / Linux 5.10.43）
+
+> 设备：HUAWEI nova 6 5G（WLZ-AN00，Kirin 990）/ HarmonyOS 4.2.0.121 / Linux 5.10.43 arm64
+> 性质：本机内存级 KernelSU 方案（免解锁 Bootloader、不刷写分区，重启即恢复原厂状态）。
+> 状态：最终基线已通过真机一键包全流程回归（clean → setup → verify → guard/rollback → clean）。
+
+## 1. 当前能力
+
+- **提权与加载链**：CVE-2026-43499 载荷（`cve_gate.so`）+ 定制内核模块（`kernelsu.ko`）
+  + `load_ko` 加载器；UND 128 个符号全部为导出符号，保留真实 `__versions` CRC（129 条）。
+- **真实 CFI/CRC**：按目标固件配置构建，`__cfi_check`、`.cfi_jt`（66 项）、
+  `CONFIG_CFI_CLANG/LTO_CLANG_FULL/HKIP_CFI_HARDEN/MODVERSIONS` 姿态通过
+  `tools/verify_ko.py --strict-cfi` 审计；`__nocfi` 仅用于 `do_execveat_common` 包装。
+- **工具链 build 串**：与目标固件一致
+  `Android (7485623, based on r416183b1) clang version 12.0.7 (... c935d99d...)`。
+- **KernelSU 用户态**：原生 UAPI7 + 官方 KernelSU 管理器 v3.3.2；`su` 客户端支持
+  `--info/--list/--allow/--deny/--audit`、`--policy-*`、`-Z/-cn/--context`、`-c/-s/-M/-p` 等。
+- **SELinux 策略托管**：
+  - 4 域精准 permissive 位图（`init/toolbox/zygote/system_server`），全局保持 `Enforcing`；
+  - 模块自管 `0x278` 字节 `selinux_policy` 副本（持久 `kzalloc`，RCU 发布，原生 AVC 恢复）；
+  - `su --policy-status / --policy-rebind HEX / --policy-restore / --policy-avcback`；
+  - 每次 root grant 自愈 `ksu_policy_store_refresh()`；`ksps_alert` 告警位
+    （`ok` / `all_permissive` / `avc_drift` / `sidtab_drift`）与 dmesg `ALERT`；
+  - `SET_SEPOLICY` 在 late-load / 位图托管下无条件 no-op（编译路径 `sepolicy_stub.c`，
+    源码 `rules.c` 亦已加同样保护）；
+  - 单次切域 `-Z/-cn/--context`：CTX1 prctl / `GRANT_ROOT_CTX` ioctl，
+    `abort_creds()` 原子回滚，不修改全局活跃域；
+  - per-cred 域收敛走导出 `security_*` API，`su_domain=auto` 候选回退
+    `system_server → init → kernel → su`，清理 `PFA_NO_NEW_PRIVS` 与 seccomp。
+- **常驻内核 RW 通道**：抽象套接字 `@wlz_rw_v1`（root-only SO_PEERCRED），
+  支持 `info/read/write/task/priv su|perm|unperm|avcback|refresh|huoff/exec/help`；
+  `priv su` 按 HBN 的 permissive 窗口 → HKIP 式 setuid 链 → 全 caps + 组 3009 →
+  立即恢复原生 AVC → `exec sh -c` 流程执行（WLZ 受 `HARDENED_USERCOPY` 限制，
+  用 `capget/capset` + ambient 等价实现，不直接读写 task/cred slab）。
+- **guard 运维**：`--check`（严格零写入体检）、`--repair`（强制 rebind + avcback）、
+  `--rollback`、`--sys-limit`（`%sys` 性能档）、holder 式 `rw priv su` 权限修复回退、
+  `sig_enforce` 恢复、`/data/adb` 与 `/dev/ksu_hbn` 收敛、`huoff` 关闭旧 `@wlz_hu_v3`、
+  安装 root-only `/data/adb/ksu/bin/hu_rw`。
+- **UAPI 配对校验**：`setup.sh`/`verify.sh` 校验管理器 `versionCode=32767`（v3.3.2/UAPI7）
+  与内核 `uapi_version=7`（`ksud --self-check`），禁止 UAPI6/7 混装。
+- **模块生态**：Magic Mount-rs、ZygiskNext 1.5.3、LSPosed 2.2.3 真机可用；管理器 cache
+  默认按安全权限 `0700/0700/0600` 维护（root profile 带完整 ambient caps，libsu root
+  server 可读 `main.jar`；旧 `0711/0644` 兼容可用 `--legacy-manager-cache` 启用）。
+
+## 2. 目录结构
+
+```text
+.
+├── README.md                    本文件
+├── LICENSE                      GPL-2.0（KernelSU 内核模块 fork 许可证）
+├── NOTICE.md                    第三方组件、HBN 参考与合规说明
+├── .gitignore                   构建/二进制/本地日志忽略规则
+├── docs/
+│   ├── 使用说明.md               设备端一键包操作与运维命令
+│   ├── PORTING.md               移植/工程化说明与 HBN 对照
+│   ├── HBN偏差审计.md            与 HBN-AL10 的逐项偏差审计及进展记录
+│   ├── LSPosed试验记录.md        ZygiskNext/LSPosed/Vector 选型与历史弯路
+│   └── 开发历程与弯路.md          从 UAPI5 到 step15 / LSPosed 2.2.3 的关键决策与踩坑总结
+├── src/
+│   ├── kmod/                    最终内核模块源码快照（含 selinux/bitmap、build_ko42.sh）
+│   ├── cve_gate_direct/         提权载荷源码（src/、loader/、build.sh、embed 资产）
+│   ├── userspace/               su 客户端与 ksud_wrapper 源码
+│   └── tests/                   host 单测、UAPI 布局断言、ABI/CFI 审计入口
+├── tools/
+│   ├── guard_runtime.sh         设备端 guard 最终脚本
+│   ├── verify_ko.py             ko ABI/CFI/CRC 离线审计工具
+│   ├── publish_fdchan.sh / restore_runtime.sh   旧 host 推送流程参考脚本
+│   ├── wlz_target.config / wlz_build.config     目标/构建 config
+│   └── export_names.txt         目标导出符号名清单
+├── bin/                         最终构建产物（cve_gate.so、ko、su_fdchan、load_ko、ksud*）
+└── release_sdcard/              设备端 /sdcard/KernelSU 一键包（setup/verify/clean + 资产）
+```
+
+> 说明：`bin/`、`release_sdcard/bin|managers|module/` 及 `SHA256SUMS` 为本地最终产物/第三方二进制，
+> 已通过 `.gitignore` 排除出 git；本地目录中保留完整一键包便于直接推送设备。
+> 从 GitHub 克隆后如需直接使用设备端一键包，请使用 Releases 中的完整归档，或按 §4 自行构建
+> `bin/` 与 `release_sdcard/bin/`，并从官方渠道获取 `release_sdcard/module|managers/` 第三方组件。
+
+## 3. 快速开始（设备端一键包）
+
+设备需已安装 KernelSU 管理器并启动过、Shizuku 已运行。将 `release_sdcard/` 内容推到
+`/sdcard/KernelSU/` 后，在 uid=2000 shell 执行：
+
+```sh
+sh /sdcard/KernelSU/setup.sh     # 校验 SHA256SUMS → 提权 → 加载 ko → 安装 → guard → soft-reboot
+sh /sdcard/KernelSU/verify.sh    # 软重启后检查（预期 VERIFY_OK）
+sh /sdcard/KernelSU/clean.sh     # 临时 root 仍在时清理模块/root 运行时并重启
+```
+
+详细命令（单次切域、策略运维、RW 通道、guard 模式）见 [docs/使用说明.md](docs/使用说明.md)。
+
+## 4. 从源码构建
+
+### 4.1 内核模块（`src/kmod`）
+
+需要目标 HarmonyOS 4.2 内核源码树与已配置的输出树，以及 clang 12.0.7（r416183b1）：
+
+```bash
+KSRC=/path/to/kernel-source \
+OUT=/path/to/kernel-out \
+CLANG_BIN=/path/to/clang-r416183b1/bin \
+FLASK_INC=/path/to/flaskinc \
+bash src/kmod/build_ko42.sh
+```
+
+脚本会刷新 `CONFIG_CC_VERSION_TEXT`、清理旧对象并全量编译 `kernelsu.ko`
+（`CONFIG_KSU=m CONFIG_KSU_TRACEPOINT_HOOK=y CONFIG_KSU_SELINUX_BITMAP=y`）。
+目标配置与构建期额外宏见 `src/kmod/build_ko42.sh` 与 `tools/wlz_target.config`。
+注意 kbuild 不接受含空格的 `KSRC` 路径；若源码目录路径带空格，可先
+`mount --bind "<src>" /root/ksrc42` 再以 `KSRC=/root/ksrc42` 构建。
+
+### 4.2 提权载荷与加载器（`src/cve_gate_direct`）
+
+```bash
+export ANDROID_NDK=/path/to/android-ndk/toolchains/llvm/prebuilt/linux-x86_64
+bash src/cve_gate_direct/build_embed.sh        # 可选：重建 build/embed/{hu_arm64,cve_exp64_arm64}
+bash src/cve_gate_direct/build.sh direct       # 输出 build/out/cve_gate_direct.so
+bash src/cve_gate_direct/loader/build.sh       # 输出 loader/load_ko_bitmap
+```
+
+`build/embed/hu_arm64`、`build/embed/cve_exp64_arm64` 为嵌入载荷（已随仓库提供）；
+`build_embed.sh` 可从 `src/targets/WLZ-AN00/hu.c` 与 `exp64/` 重新生成，其中 `hu_arm64`
+可字节级复现。如更新了 `bin/cve_gate.so`，可用 `python3 src/cve_gate_direct/extract_blobs.py`
+重新提取。
+
+### 4.3 `su` 客户端（`src/userspace/su_client`）
+
+```bash
+cd src/userspace/su_client
+aarch64-linux-gnu-gcc -O2 -static -Wall -Wextra -I. su.c -o su_fdchan
+```
+
+### 4.4 单测与离线审计
+
+```bash
+bash src/tests/run_host_tests.sh        # 4 组 host 单测
+bash src/tests/run_abi_audit.sh         # host 测试 + verify_ko.py ABI/CFI 审计
+python3 tools/verify_ko.py bin/ksu_wlz_bitmap_fdchan.ko --strict-cfi \
+  --kallsyms /path/to/kallsyms.txt
+```
+
+## 5. 与 HBN-AL10 的关系、弯路记录
+
+- 逐项对比、偏差矩阵与收敛过程见 [docs/HBN偏差审计.md](docs/HBN偏差审计.md)；
+  移植要点与可复用分级见 [docs/PORTING.md](docs/PORTING.md)。
+- 关键弯路（UAPI6 降级死路、Vector→LSPosed、CFI 空桩→真实 CFI/CRC、非导出符号
+  19→14→0、4 域位图与策略托管、`task_struct` usercopy 崩溃、`priv su` HKIP 适配、
+  guard 模式补齐、exploit 概率性失败等）见 [docs/开发历程与弯路.md](docs/开发历程与弯路.md)。
+- 结论：主链路（提权/加载/策略托管/单次切域/策略运维/常驻 RW/guard/工具链 build 串）
+  已追平 HBN；差异主要在架构路线（完整 KernelSU fork vs 精简自定义 ko）与平台约束
+  （WLZ 开启 `HARDENED_USERCOPY`，RW 通道不直接操作 task/cred slab）。
+
+## 6. 完整性核验（2026-12-19 更新）
+
+- 源码快照：`src/kmod` 91 个源文件与最终构建树一一对应，无缺失；
+  `src/cve_gate_direct` 的 `build.sh` 输入（13 个源文件 + `build/embed/{hu_arm64,cve_exp64_arm64}`）
+  与 `loader` 源文件齐全。
+- host 单测：`bash src/tests/run_host_tests.sh` 4 组全部 PASS。
+- ABI/CFI 审计：`python3 tools/verify_ko.py bin/ksu_wlz_bitmap_fdchan.ko --strict-cfi`
+  [1]–[7] 全 PASS（imports=128、forbidden=0、exports=128/128、`__versions`=129、
+  `__cfi_check` + `.cfi_jt` 66）。
+- 最终产物哈希（`bin/` 与 `release_sdcard/bin/` 字节一致）：
+  - `cve_gate.so` sha256 `2f2fd8777ecfe16949c5a2353f70f09a40fc02ad2e21a62d0585f863be8a4737`
+  - `kernelsu.ko` sha256 `6b2791fdc9ec39d0baea699a624ec3601e6b5e687a42f0e4f142969b6556269a`
+  - `su_fdchan` sha256 `933cd22ae66a309348ab7ac509ea892170d45541e852a26e0dfae9ded421d4ee`
+  - `load_ko` sha256 `731b63752d031da881ea3a1770ee5f2a1195f4cc263193e0757dfe7fbe50ce04`
+  - `guard_runtime.sh` sha256 `b24f4cb665c3eb238cde6583eb6214b4b3c3c0a742d813ad3cd8fcac51ba5f51`
+  - `module/LSPosed-2.2.3.zip` sha256 `1851c6e7a7decdb08620ee51377c2afc7051facfcd9a31d385bc7f8097190d31`
+  - `managers/LSPosed-manager.apk` sha256 `76bc6f3ea3afc1e4165a5d1a5725a0160a7f9b99b39b84d96b0af6dbbc0701e2`
+- 2026-12-19：LSPosed 由 2.2.2 (7954) 升级为 2.2.3 (7982)，真机 `VERIFY_OK`（详见
+  `docs/LSPosed试验记录.md` 顶部更新与交接 §11.42）。
+- `release_sdcard/SHA256SUMS` 全项 `sha256sum -c` 通过；项目内无残留
+  `*.bak*`/`*.pre_*`/`*.o`/`*.cmd`/`*.png`/`*.log`。
+- 清理状态：`6_Root/Source`、`6_Root/workdir` 已删除；项目目录约 116MB（约 200 个文件）。
+
+## 7. 安全声明与许可
+
+- 本项目仅用于**自有设备的本地安全研究**；不提供任何绕过授权/攻击他人设备的能力。
+- 内核级 root 会削弱系统安全边界；设备重启后模块消失，请按需 `clean.sh`。
+- 内核模块 fork 自 KernelSU（GPL-2.0，见 `LICENSE`）；第三方组件与 HBN 参考说明见
+  [NOTICE.md](NOTICE.md)。发布前请自行确认各第三方二进制/参考项目的许可证合规。

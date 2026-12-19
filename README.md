@@ -179,7 +179,9 @@ python3 tools/verify_ko.py bin/ksu_wlz_bitmap_fdchan.ko --strict-cfi \
 - 本项目仅用于**自有设备的本地安全研究**；不提供任何绕过授权/攻击他人设备的能力。
 - 内核级 root 会削弱系统安全边界；设备重启后模块消失，请按需 `clean.sh`。
 - **许可按组件区分**（详见 [NOTICE.md](NOTICE.md) 与 `LICENSES/`）：
-  - `src/kmod`、`src/userspace`、`src/tests`、`tools`、`release_sdcard` 脚本、`docs`：**GPL-2.0**；
+  - `src/kmod`、`src/userspace`、`src/tests`、`tools`、`release_sdcard` 脚本、`docs`：**GPL-2.0-only**
+    （KernelSU 上游 kernel/uapi 部分为 GPL-2.0-only，其 userspace 为 GPL-3.0-or-later，本仓库只 fork
+    其 kernel 部分；HBN 派生部分为 GPL-2.0）；
   - `src/cve_gate_direct`：**Apache-2.0**（派生自 `qwe28256/IonStack-HW`，含 KernelSnitch
     Apache-2.0 头文件；见该目录 `LICENSE` / `NOTICE` / `README.md`）；
   - 两类组件作为独立程序/聚合分发，Apache-2.0 代码**不**按 GPL-2.0 再许可。

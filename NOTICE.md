@@ -8,9 +8,9 @@
 
 | 目录 / 文件 | 许可证 | 说明 |
 |---|---|---|
-| `src/kmod/` | **GPL-2.0** | fork 自 KernelSU 上游（GPL-2.0），并包含从 HBN-AL10 移植的 GPL-2.0 代码 |
-| `src/userspace/` | **GPL-2.0** | `su_cli_parse.h` 直接移植自 HBN（SPDX: GPL-2.0）；`su.c` / `ksud_wrapper` 为 HBN 风格的 GPL-2.0 实现/修改 |
-| `src/tests/`、`tools/`、`release_sdcard/` 脚本、`docs/` | **GPL-2.0** | 除非文件头另有说明（`src/tests/selinux_bitmap` 部分文件来自 HBN，GPL-2.0） |
+| `src/kmod/` | **GPL-2.0-only** | fork 自 KernelSU 上游 kernel 部分（GPL-2.0-only），并包含从 HBN-AL10 移植的 GPL-2.0 代码 |
+| `src/userspace/` | **GPL-2.0-only** | `su_cli_parse.h` 直接移植自 HBN（SPDX: GPL-2.0）；`su.c` / `ksud_wrapper` 为 HBN 风格的 GPL-2.0 实现/修改 |
+| `src/tests/`、`tools/`、`release_sdcard/` 脚本、`docs/` | **GPL-2.0-only** | 除非文件头另有说明（`src/tests/selinux_bitmap` 部分文件来自 HBN，GPL-2.0） |
 | `src/cve_gate_direct/` | **Apache-2.0** | 派生自 IonStack-HW（Apache-2.0），含 KernelSnitch（Apache-2.0）头文件；详见其 `LICENSE` / `NOTICE` / `README.md` |
 | `LICENSES/GPL-2.0.txt` | GPL-2.0 全文 | 与根目录 `LICENSE` 相同 |
 | `LICENSES/Apache-2.0.txt` | Apache-2.0 全文 | 适用于 `src/cve_gate_direct/` |
@@ -23,8 +23,12 @@
 
 ## 2. KernelSU 上游
 
-- `src/kmod/` fork 自 [KernelSU](https://github.com/tiann/KernelSU)（GPL-2.0，见 `LICENSE` 与
-  各文件 SPDX 头）。KernelSU 管理器 APK、`ksud`、`busybox` 等第三方二进制不纳入 git。
+- `src/kmod/` fork 自 [KernelSU](https://github.com/tiann/KernelSU) 的 **kernel 部分**，许可为
+  **GPL-2.0-only**（见 `LICENSE` 与各文件 SPDX 头）。
+- 注意 KernelSU 上游的许可划分：`kernel/` 与 `uapi/` 目录为 **GPL-2.0-only**（`uapi` 头附
+  Linux-syscall-note）；其余部分（管理器/ksud 等 userspace 组件）为 **GPL-3.0-or-later**。
+  本仓库只 fork 其 kernel 部分，不包含上游 userspace 源码；KernelSU 管理器 APK、`ksud`、
+  `bootctl` 等第三方二进制不纳入 git，随 Release 分发时按其 GPL-3.0-or-later 处理。
 
 ## 3. HBN-AL10 KernelSU（作者 seele0019）
 
@@ -73,11 +77,12 @@ Portions of this software are based on:
 `release_sdcard/` 一键包中附带以下第三方组件，仅用于本机研究环境，版权归各自作者所有，
 请从官方渠道获取并遵守其许可证：
 
-- KernelSU Manager APK（GPL-2.0，上游 KernelSU 项目）
+- KernelSU Manager APK / ksud / bootctl（KernelSU 上游 userspace，**GPL-3.0-or-later**；
+  内核模块部分为 GPL-2.0-only）
 - LSPosed Manager APK / LSPosed 模块 2.2.3（GPL-3.0，LSPosed 项目）
 - ZygiskNext 1.5.3 模块（GPL-3.0，ZygiskNext 项目）
 - Magic Mount-rs 模块（按其上游许可证）
-- busybox / bootctl / ksud（KernelSU 上游及各自许可证）
+- busybox（GPL-2.0-only）
 
 ## 7. 安全与合规
 

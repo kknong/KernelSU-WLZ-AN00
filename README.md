@@ -90,7 +90,11 @@ sh /sdcard/KernelSU/clean.sh     # 临时 root 仍在时清理模块/root 运行
 
 > **WLZ 兼容处理**：软重启前 `setup.sh` 会把 `/dev/.dd_done` 指向 `/dev/null`。WLZ 上
 > zygote64 遇到继承的非白名单 fd 会在 `FileDescriptorTable::Create` 触发 `ZygoteFailure`
-> 并导致 bootfail 重启；指向 allowlisted 的 `/dev/null` 可规避该问题。
+> 并导致 bootfail 重启；指向 allowlisted 的 `/dev/null` 可规避该问题。内核模块还会在
+> init exec 子进程前把 dentry 为 `.dd_done` 的已打开 fd 标记 close-on-exec（覆盖
+> ShizukuRunner 场景下 init 提前打开该 fd），并让 `KSU_IOCTL_SET_INIT_PGRP` 返回
+> `-EOPNOTSUPP` 使 `ksud soft-reboot` 走 `setpgid(0,0)` fallback，修复从 KernelSU
+> 管理器内点“软重启”时 daemon 随 app 进程组被 `stop` 杀掉导致的黑屏问题。
 >
 > **ZygiskNext 许可提示**：ZygiskNext 1.5.3 自 v4-0.9.2 起为 All Rights Reserved（禁止再分发），
 > 公开 Release 归档不包含它；请从官方发布页获取 `ZygiskNext-1.5.3.zip` 放到
@@ -174,7 +178,7 @@ python3 tools/verify_ko.py bin/ksu_wlz_bitmap_fdchan.ko --strict-cfi \
   `__cfi_check` + `.cfi_jt` 66）。
 - 最终产物哈希（`bin/` 与 `release_sdcard/bin/` 字节一致）：
   - `cve_gate.so` sha256 `2f2fd8777ecfe16949c5a2353f70f09a40fc02ad2e21a62d0585f863be8a4737`
-  - `kernelsu.ko` sha256 `0056db286024ebd63d00a5559f739228f1e7cc62edfd956ada2a7d60c38c7943`
+  - `kernelsu.ko` sha256 `bf17f19620e3a90d8e27ae22cb9a11c7b9b7e30be0b797e2bff214eb807ca700`
   - `su_fdchan` sha256 `933cd22ae66a309348ab7ac509ea892170d45541e852a26e0dfae9ded421d4ee`
   - `load_ko` sha256 `731b63752d031da881ea3a1770ee5f2a1195f4cc263193e0757dfe7fbe50ce04`
   - `guard_runtime.sh` sha256 `b24f4cb665c3eb238cde6583eb6214b4b3c3c0a742d813ad3cd8fcac51ba5f51`

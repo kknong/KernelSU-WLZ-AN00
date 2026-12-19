@@ -768,10 +768,14 @@ static int add_try_umount(void __user *arg)
 
 static int do_set_init_pgrp(void __user *arg)
 {
-    /* HBN parity: no-op; upstream change_pid() is non-exported and this
-     * ioctl is optional for the late-load root chain. */
+    /* Upstream change_pid() is non-exported on this target, so return an
+     * error instead of pretending success: ksud's detach_process_group()
+     * then falls back to setpgid(0, 0).  Returning 0 as a no-op leaves the
+     * daemonized `ksud soft-reboot` in the caller's process group; when it
+     * is started from the KernelSU Manager app, stopping zygote kills that
+     * group and ksud dies before post-fs-data/start -> black screen. */
     (void)arg;
-    return 0;
+    return -EOPNOTSUPP;
 }
 
 static int do_get_sulog_fd(void __user *arg)

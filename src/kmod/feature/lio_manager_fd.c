@@ -24,11 +24,13 @@
 #include <linux/file.h>
 #include <linux/dcache.h>
 #include <linux/rcupdate.h>
+#include <linux/seccomp.h>
 #include <trace/events/syscalls.h>
 #include <asm/unistd.h>
 
 #include "arch.h"
 #include "klog.h" // IWYU pragma: keep
+#include "infra/seccomp_cache.h"
 #include "infra/task_work_compat.h"
 #include "manager/manager_identity.h"
 #include "supercall/supercall.h"
@@ -109,6 +111,38 @@ static void lio_tw_push(struct lio_mgr_tw *n)
     spin_unlock_irqrestore(&lio_tw_lock, flags);
     if (n)
         kfree(n);
+}
+
+/*
+ * HBN parity: keep the manager app under its zygote seccomp filter (so
+ * PR_GET_SECCOMP reports 2 / 过滤模式 and detectors see a normal app), while
+ * still letting its prctl/reboot supercalls through.  The target 5.10.43
+ * seccomp core has struct action_cache (seccomp_run_filters() consults
+ * cache.allow_native before running BPF), which is exactly the upstream
+ * KernelSU ksu_seccomp_allow_cache() mechanism.  Only __NR_reboot is blocked
+ * by the Huawei app filter and needed for KSU_INSTALL_MAGIC; prctl is passed
+ * by the stock filter already.
+ */
+static void lio_allow_reboot_seccomp(void)
+{
+    struct seccomp_filter *filter;
+    struct sighand_struct *sighand;
+    unsigned long flags;
+
+    if (current->seccomp.mode != SECCOMP_MODE_FILTER)
+        return;
+    filter = current->seccomp.filter;
+    if (!filter)
+        return;
+
+    sighand = current->sighand;
+    if (likely(sighand)) {
+        spin_lock_irqsave(&sighand->siglock, flags);
+        ksu_seccomp_allow_cache(filter, __NR_reboot);
+        spin_unlock_irqrestore(&sighand->siglock, flags);
+    } else {
+        ksu_seccomp_allow_cache(filter, __NR_reboot);
+    }
 }
 
 static void lio_install_fd_tw(struct callback_head *twork)
@@ -205,13 +239,16 @@ static void lio_install_fd_tw(struct callback_head *twork)
     } else {
         /* The manager app (and the ksud helper it spawns) must be able to call
          * reboot(KSU_INSTALL_MAGIC...) even though the app seccomp filter blocks
-         * reboot; this kernel has no seccomp allow-cache, so drop seccomp. */
+         * reboot.  Keep seccomp enabled (HBN parity: manager UI must report
+         * Seccomp 过滤模式) and allow just __NR_reboot through the filter's
+         * action_cache instead of dropping seccomp. */
         ksu_set_task_tracepoint_flag(current);
-        disable_seccomp();
+        lio_allow_reboot_seccomp();
         ksu_set_manager_appid(n->uid % KSU_PER_USER_RANGE);
         fd = ksu_install_fd();
-        pr_err("kernelsu: inject driver fd uid=%d pid=%d comm=%s fd=%d\n",
-               (int)n->uid, current->pid, current->comm, fd);
+        pr_err("kernelsu: inject driver fd uid=%d pid=%d comm=%s fd=%d seccomp=%d\n",
+               (int)n->uid, current->pid, current->comm, fd,
+               current->seccomp.mode);
     }
     lio_tw_push(n);
 }
@@ -399,14 +436,15 @@ void lio_manager_fd_tracepoint(long id, const struct pt_regs *regs)
             lio_mark_dd_done_cloexec();
         /* late-load UIDFIX: the official KSU manager app and the native ksud helper
          * it forks are under Huawei seccomp, which SIGSYS-blocks reboot() before
-         * this sys_enter tracepoint can install the driver fd. Disable seccomp
-         * synchronously here (sighand still valid at exec enter) for any manager
-         * uid process, so its later reboot(KSU_INSTALL_MAGIC) reaches
+         * this sys_enter tracepoint can install the driver fd.  Keep seccomp
+         * enabled (HBN parity) and allow __NR_reboot via the filter's
+         * action_cache so the later reboot(KSU_INSTALL_MAGIC) reaches
          * lio_reboot_magic_enter() and obtains the fd. */
         if (is_uid_manager(current_uid().val)) {
-            pr_err("kernelsu: manager exec disable seccomp pid=%d comm=%s uid=%d\n",
-                   current->pid, current->comm, (int)current_uid().val);
-            disable_seccomp();
+            pr_err("kernelsu: manager exec allow reboot seccomp pid=%d comm=%s uid=%d mode=%d\n",
+                   current->pid, current->comm, (int)current_uid().val,
+                   current->seccomp.mode);
+            lio_allow_reboot_seccomp();
             ksu_set_task_tracepoint_flag(current);
         }
         lio_su_enter(regs, id == __NR_execveat);

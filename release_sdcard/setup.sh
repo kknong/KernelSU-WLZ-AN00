@@ -41,18 +41,46 @@ run_as_root() {
 cleanup_tmp() {
     # Keep wlz_orig_policy: guard uses the recorded stock policy address for
     # --policy-rebind / rollback after setup finishes.
+    # Do NOT delete .cve_miscfops_poison here: it is the same-boot guard left
+    # by a failed CFI stage (opening /dev/ashmem with f_op == NULL then dies
+    # in filp_close -> CFI failure -> blackbox reboot).  The start-of-run guard
+    # below honours it; a stale marker from an older boot is cleared there.
     rm -f "$TMP/cve_gate.so" "$TMP/load_ko" "$TMP/fdchan_kernelsu.ko" \
           "$TMP/su_trusted" "$TMP/ksu_install_exploit.log" \
-          "$TMP/ksu_install_load.log" "$TMP/.cve_miscfops_poison" \
+          "$TMP/ksu_install_load.log" \
           "$TMP/loader_steps" 2>/dev/null
 }
 trap cleanup_tmp EXIT INT TERM
+# ShizukuRunner (and Shizuku's newProcess) gives us a pipe to the app as
+# stdout; if that app goes away or is frozen/closed, writes would raise
+# SIGPIPE and kill setup halfway (leaving a half-installed root).  Ignore
+# PIPE/HUP so the installation can finish and request its soft reboot.
+trap '' PIPE HUP
 
 : > "$LOG" 2>/dev/null || true
 say "=============================================="
 say " KernelSU one-click setup (ZN + LSPosed)"
 say " $(date)  uid=$(id -u)"
 say "=============================================="
+
+# Same-boot poison guard (ShizukuRunner / retry safety): a failed exploit
+# that could not restore ashmem_misc.fops records this boot's boot_id.  Any
+# further /dev/ashmem open in this boot dies in filp_close (CFI failure ->
+# blackbox reboot), so refuse to retry in the same boot instead of deleting
+# the marker and destabilizing the system.
+_BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+_POISON="$TMP/.cve_miscfops_poison"
+if [ -s "$_POISON" ]; then
+    if [ -n "$_BOOT_ID" ] && [ "$(cat "$_POISON" 2>/dev/null)" = "$_BOOT_ID" ]; then
+        say "SETUP_FAIL: ashmem_misc.fops is poisoned in this boot (previous exploit left it broken)"
+        say "Reboot the phone, then run setup.sh again. Do NOT retry in this boot."
+        sync
+        (reboot 2>/dev/null || svc power reboot 2>/dev/null) || true
+        sleep 5
+        exit 1
+    fi
+    rm -f "$_POISON" 2>/dev/null
+fi
 
 # Managers are preserved by clean.sh.  The KernelSU manager is needed for the
 # manager UID passed to the root module.  If it is missing, install it once;
@@ -108,8 +136,7 @@ say "package integrity: OK"
 
 say "--- [1] staging exploit payload (0700 in /data/local/tmp) ---"
 rm -f "$TMP/cve_gate.so" "$TMP/load_ko" "$TMP/fdchan_kernelsu.ko" \
-      "$TMP/su_trusted" "$TMP/wlz_orig_policy" "$TMP/ksu_install_exploit.log" \
-      "$TMP/.cve_miscfops_poison" 2>/dev/null
+      "$TMP/su_trusted" "$TMP/wlz_orig_policy" "$TMP/ksu_install_exploit.log" 2>/dev/null
 cp -f "$BIN/cve_gate.so" "$TMP/cve_gate.so" || die "copy cve_gate.so failed"
 cp -f "$BIN/load_ko" "$TMP/load_ko" || die "copy load_ko failed"
 cp -f "$BIN/kernelsu.ko" "$TMP/fdchan_kernelsu.ko" || die "copy kernel module failed"
@@ -143,12 +170,27 @@ if [ "$LOADED" -eq 0 ]; then
 
     i=0
     while [ "$i" -lt 30 ]; do
+        [ -s "$TMP/.cve_miscfops_poison" ] && break
         [ -x "$HU" ] && break
         sleep 1
         i=$((i + 1))
     done
+    if [ -s "$TMP/.cve_miscfops_poison" ]; then
+        printf '%s\n' "$OUT" | tail -25 | tee -a "$LOG" 2>/dev/null
+        say "FATAL: exploit failed and left ashmem_misc.fops poisoned."
+        say "Auto-rebooting now to recover a clean kernel; rerun setup.sh after reboot."
+        sync
+        (reboot 2>/dev/null || svc power reboot 2>/dev/null) || true
+        sleep 5
+        die "auto-reboot failed; power-cycle the phone manually"
+    fi
     if [ ! -x "$HU" ]; then
-        die "exploit failed (no hu relay). Reboot the phone and rerun setup.sh."
+        printf '%s\n' "$OUT" | tail -25 | tee -a "$LOG" 2>/dev/null
+        say "exploit failed (no hu relay); auto-rebooting to a clean kernel, rerun setup.sh after boot."
+        sync
+        (reboot 2>/dev/null || svc power reboot 2>/dev/null) || true
+        sleep 5
+        die "exploit failed and auto-reboot did not run; power-cycle the phone manually"
     fi
 
     SLIDE=$(printf '%s\n' "$OUT" | grep -o 'slide=[0-9a-f]*' | tail -1 | cut -d= -f2)

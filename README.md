@@ -7,7 +7,13 @@
 ## 1. 当前能力
 
 - **提权与加载链**：CVE-2026-43499 载荷（`cve_gate.so`）+ 定制内核模块（`kernelsu.ko`）
-  + `load_ko` 加载器；UND 128 个符号全部为导出符号，保留真实 `__versions` CRC（129 条）。
+  + `load_ko` 加载器；UND 130 个符号全部为导出符号，保留真实 `__versions` CRC（131 条）。
+- **提权稳健性（WLZ）**：假 fops 载体改用备用 misc 设备 `/dev/uhid`
+  （`UHID_MISC_FOPS`/`UHID_FOPS`），失败只影响 `/dev/uhid`，不再弄坏 `/dev/ashmem`；
+  假页捕获缺失（step4 precheck ENOTTY）走安全重试（最多 4 次）。`setup.sh` 保留
+  `/data/local/tmp/.cve_miscfops_poison` 同 boot 中毒标记，中毒或任意 exploit 失败时
+  立即落盘日志尾部并自动重启回干净内核；同时忽略 `PIPE/HUP`，避免 ShizukuRunner
+  管道断开导致安装半途终止。
 - **真实 CFI/CRC**：按目标固件配置构建，`__cfi_check`、`.cfi_jt`（66 项）、
   `CONFIG_CFI_CLANG/LTO_CLANG_FULL/HKIP_CFI_HARDEN/MODVERSIONS` 姿态通过
   `tools/verify_ko.py --strict-cfi` 审计；`__nocfi` 仅用于 `do_execveat_common` 包装。
@@ -15,6 +21,10 @@
   `Android (7485623, based on r416183b1) clang version 12.0.7 (... c935d99d...)`。
 - **KernelSU 用户态**：原生 UAPI7 + 官方 KernelSU 管理器 v3.3.2；`su` 客户端支持
   `--info/--list/--allow/--deny/--audit`、`--policy-*`、`-Z/-cn/--context`、`-c/-s/-M/-p` 等。
+- **管理器 seccomp（对齐 HBN）**：管理器 App 保持 zygote seccomp 过滤器（仅通过
+  `ksu_seccomp_allow_cache()` 在 `action_cache` 放行 `__NR_reboot`，供
+  `KSU_INSTALL_MAGIC` 获取 driver fd），管理器 UI 显示“过滤模式”；真正提权路径
+  （`su`/`GRANT_ROOT`/ctx）仍按 HBN 语义 `disable_seccomp()`。
 - **SELinux 策略托管**：
   - 4 域精准 permissive 位图（`init/toolbox/zygote/system_server`），全局保持 `Enforcing`；
   - 模块自管 `0x278` 字节 `selinux_policy` 副本（持久 `kzalloc`，RCU 发布，原生 AVC 恢复）；
@@ -96,6 +106,11 @@ sh /sdcard/KernelSU/clean.sh     # 临时 root 仍在时清理模块/root 运行
 > `-EOPNOTSUPP` 使 `ksud soft-reboot` 走 `setpgid(0,0)` fallback，修复从 KernelSU
 > 管理器内点“软重启”时 daemon 随 app 进程组被 `stop` 杀掉导致的黑屏问题。
 >
+> **提权失败与中毒保护**：exploit 为概率性触发，失败时 `setup.sh` 会先把日志尾部写入
+> `install.log`，随后自动重启回干净内核（不再停留等待）。若
+> `/data/local/tmp/.cve_miscfops_poison` 记录的是当前 boot_id，`setup.sh` 会拒绝同 boot
+> 重试并自动重启；重启后再运行 `setup.sh` 即可。
+
 > **ZygiskNext 许可提示**：ZygiskNext 1.5.3 自 v4-0.9.2 起为 All Rights Reserved（禁止再分发），
 > 公开 Release 归档不包含它；请从官方发布页获取 `ZygiskNext-1.5.3.zip` 放到
 > `release_sdcard/module/` 后再使用。
@@ -167,25 +182,31 @@ python3 tools/verify_ko.py bin/ksu_wlz_bitmap_fdchan.ko --strict-cfi \
   已追平 HBN；差异主要在架构路线（完整 KernelSU fork vs 精简自定义 ko）与平台约束
   （WLZ 开启 `HARDENED_USERCOPY`，RW 通道不直接操作 task/cred slab）。
 
-## 6. 完整性核验（2026-12-19 更新）
+## 6. 完整性核验（2026-12-22 更新）
 
 - 源码快照：`src/kmod` 91 个源文件与最终构建树一一对应，无缺失；
   `src/cve_gate_direct` 的 `build.sh` 输入（13 个源文件 + `build/embed/{hu_arm64,cve_exp64_arm64}`）
   与 `loader` 源文件齐全。
 - host 单测：`bash src/tests/run_host_tests.sh` 4 组全部 PASS。
 - ABI/CFI 审计：`python3 tools/verify_ko.py bin/ksu_wlz_bitmap_fdchan.ko --strict-cfi`
-  [1]–[7] 全 PASS（imports=128、forbidden=0、exports=128/128、`__versions`=129、
+  [1]–[7] 全 PASS（imports=130、forbidden=0、exports=130/130、`__versions`=131、
   `__cfi_check` + `.cfi_jt` 66）。
 - 最终产物哈希（`bin/` 与 `release_sdcard/bin/` 字节一致）：
-  - `cve_gate.so` sha256 `2f2fd8777ecfe16949c5a2353f70f09a40fc02ad2e21a62d0585f863be8a4737`
-  - `kernelsu.ko` sha256 `bf17f19620e3a90d8e27ae22cb9a11c7b9b7e30be0b797e2bff214eb807ca700`
+  - `cve_gate.so` sha256 `089063ac3a7253cfc94823fae13b1ed7a091212541ebb28895e7c62c447b5e0d`
+  - `kernelsu.ko` sha256 `438858e4a3679dbb5db5ab6f10fc04218e7618afa77f616b2420edce29d22473`
   - `su_fdchan` sha256 `933cd22ae66a309348ab7ac509ea892170d45541e852a26e0dfae9ded421d4ee`
   - `load_ko` sha256 `731b63752d031da881ea3a1770ee5f2a1195f4cc263193e0757dfe7fbe50ce04`
   - `guard_runtime.sh` sha256 `b24f4cb665c3eb238cde6583eb6214b4b3c3c0a742d813ad3cd8fcac51ba5f51`
   - `module/LSPosed-2.2.3.zip` sha256 `1851c6e7a7decdb08620ee51377c2afc7051facfcd9a31d385bc7f8097190d31`
   - `managers/LSPosed-manager.apk` sha256 `76bc6f3ea3afc1e4165a5d1a5725a0160a7f9b99b39b84d96b0af6dbbc0701e2`
+  - `release_sdcard/setup.sh` sha256 `e0097d8e843562dd82fdb48b3e77484423af33c7a4c677b163357cb29aaf4722`
 - 2026-12-19：LSPosed 由 2.2.2 (7954) 升级为 2.2.3 (7982)，真机 `VERIFY_OK`（详见
   `docs/LSPosed试验记录.md` 顶部更新与交接 §11.42）。
+- 2026-12-19：提权载荷改用备用 `/dev/uhid` 假 fops 载体并加入假页缺失安全重试；
+  `setup.sh` 增加同 boot 中毒守卫、失败自动重启与 `PIPE/HUP` 忽略；真机
+  Dirty2Adb → ShizukuRunner 全链路 `SETUP_DONE` / `VERIFY_OK`。
+- 2026-12-21：管理器 App 保持 seccomp 过滤模式（`action_cache` 放行 `__NR_reboot`），
+  管理器 UI 显示“过滤模式”；`su` 提权仍清理 seccomp。真机 `VERIFY_OK`。
 - `release_sdcard/SHA256SUMS` 全项 `sha256sum -c` 通过；项目内无残留
   `*.bak*`/`*.pre_*`/`*.o`/`*.cmd`/`*.png`/`*.log`。
 - 清理状态：`6_Root/Source`、`6_Root/workdir` 已删除；项目目录约 116MB（约 200 个文件）。

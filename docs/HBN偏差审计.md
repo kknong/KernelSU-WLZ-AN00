@@ -25,6 +25,10 @@
 >
 > **进展更新（2026-12-15 22:40；CFI/LTO/CRC 前置 spike）：** 从 `WLZ-AN00/boot/Image` 提取出目标 **12,565 条 Module.symvers 及真实 CRC**，用真机厂商模块 `__versions` 独立校验 99/99 + 2/2 命中；安装 clang/LLD 12.0.7（12.0.7 版本匹配，build 字符串为 dev，非目标 7485623）；用目标 4.2.0.121 config + LTO/CFI/MODVERSIONS 编译最小探针成功，`verify_ko.py` 的 `[7]` 真实 CFI/CRC 项通过。**当前卡点转移到 loader 与源/目标 ABI**：loader 硬编码表缺 `__ubsan_handle_cfi_check_fail_abort`/`__cfi_slowpath`，且装载前清零 `__versions`（运行期 CRC 会被去掉）；3.0 源 + 4.2 config 的 `this_module.init` 为 0x168，目标厂商为 0x160（loader 有重定位 workaround）；当前 kernelsu 还有 44 个非导出 import。生产 ko 未切换、真机未装载测试探针。详见交接 §11.26、`evidence/32`、`source/cfi_crc_spike_20261215/`。
 
+> **进展更新（2026-12-22）：** 管理器 App 的 seccomp 处理改为与 HBN 语义对齐：HBN 仅在 `ksu_grant_current_root()` 调 `ksu_disable_seccomp()`，管理器 App 本身保留过滤器；本项目两处管理器路径不再 `disable_seccomp()`，改为 `ksu_seccomp_allow_cache()` 在 `action_cache` 放行 `__NR_reboot`（供 `KSU_INSTALL_MAGIC`），管理器 UI 显示“过滤模式”，`su`/`GRANT_ROOT`/ctx 提权路径仍清理 seccomp。其余 12-19 变更（`/dev/uhid` 假 fops 载体、假页安全重试、同 boot 中毒守卫、`/dev/.dd_done` 与 `SET_INIT_PGRP` 处理）属 WLZ 平台兼容，不改变 HBN 对齐面（详见交接 §11.44–§11.48）。
+>
+> **进展更新（2026-12-19 起持续）：** 设备端链路修复与稳健性改动见文末及交接 §11.44–§11.48：`/dev/.dd_done` 白名单/CLOEXEC 处理、`SET_INIT_PGRP` fallback、`/dev/uhid` 假 fops 靶点与安全重试、同 boot 中毒守卫与自动重启、管理器 seccomp 过滤模式保持。
+
 ## 0. 结论先行（2026-12-14 审计时点快照）
 
 > **主代理复核（2026-12-14 13:00）**

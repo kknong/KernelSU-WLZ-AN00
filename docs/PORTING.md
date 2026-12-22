@@ -55,7 +55,7 @@ UAPI 配对）已追平 HBN；差异主要是架构路线（完整 KernelSU fork
 
 ### 2. 符号、CFI 与 CRC
 
-- 最终 ko 的 UND 128 个符号全部为内核导出符号，`__versions` 129 条真实 CRC；
+- 最终 ko 的 UND 130 个符号全部为内核导出符号，`__versions` 131 条真实 CRC；
   `__cfi_check` + `.cfi_jt`（66 项）按目标固件配置构建，`verify_ko.py --strict-cfi` 全 PASS。
 - `selinux_state` / `selinux_avc` / `do_execveat_common` 等非导出符号通过
   `kallsyms_lookup_name()` 运行时解析（`infra/symbol_resolver.h`、`feature/su_redirect.c`）；
@@ -87,6 +87,10 @@ UAPI 配对）已追平 HBN；差异主要是架构路线（完整 KernelSU fork
   `--repair` / `--rollback` / `--sys-limit` / holder 式 `rw priv su` 权限修复。
 - UAPI 配对：`setup.sh`/`verify.sh` 校验管理器 `versionCode=32767`（v3.3.2/UAPI7）与内核
   `ksud --self-check` 的 `uapi_version=7`。
+- 管理器 App 保持 seccomp 过滤模式：`ksu_seccomp_allow_cache()` 在 `action_cache` 放行
+  `__NR_reboot`（供 `KSU_INSTALL_MAGIC` 获取 driver fd），不再整块 `disable_seccomp()`；
+  `su`/`GRANT_ROOT`/ctx 提权仍走 `disable_seccomp()`，与 HBN 的 `ksu_disable_seccomp()`
+  语义一致。
 
 ### 5. 模块生态
 
@@ -96,6 +100,16 @@ UAPI 配对）已追平 HBN；差异主要是架构路线（完整 KernelSU fork
 - 一键包在 root 阶段安装模块后执行 `ksud soft-reboot` 触发 post-fs-data/services；
   `verify.sh` 检查 ZN `inject_state=1`、LSPosed 64/32 加载、`System server: connected`、
   模块 `v2.2.3` 与管理器 `7982`。真机验证记录见 `LSPosed试验记录.md` 顶部与交接 §11.42。
+
+### 6. WLZ 平台兼容补丁（不改变 HBN 对齐面）
+
+- `setup.sh`：软重启前 `/dev/.dd_done -> /dev/null`；忽略 `PIPE/HUP`；保留同 boot
+  `.cve_miscfops_poison` 守卫并在中毒/exploit 失败时自动重启。
+- 内核模块：init exec 子进程前把 dentry 为 `.dd_done` 的 fd 置 close-on-exec；
+  `KSU_IOCTL_SET_INIT_PGRP` 返回 `-EOPNOTSUPP` 让 `ksud soft-reboot` 走
+  `setpgid(0,0)` fallback；管理器 App 保持 seccomp 过滤（仅放行 `__NR_reboot`）。
+- 提权载荷：假 fops 载体改用备用 `/dev/uhid`（`UHID_MISC_FOPS`/`UHID_FOPS`），
+  假页捕获缺失安全重试最多 4 次。
 
 ---
 

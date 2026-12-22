@@ -31,9 +31,18 @@ aShell 等）执行脚本。所有脚本和二进制都在本目录；不需要 
      内核临时 root 保留，ZN/LSPosed 随新用户态启动。
    - root 阶段完成后用 `ksud --self-check` 校验内核 uapi_version=7。
 
-   提权成功率受漏洞触发概率影响。若输出 SETUP_FAIL / exploit failed：普通
-   重启手机后重新执行 setup.sh 即可（每次最多内部尝试 3 次）。成功后会看到
-   SETUP_DONE，并自动软重启。
+   提权稳健性：
+   - 提权载荷使用备用 misc 设备 `/dev/uhid` 作为假 fops 载体，失败只影响
+     `/dev/uhid`，不会弄坏 `/dev/ashmem`；假页捕获缺失会自动安全重试（最多 4 次）。
+   - setup.sh 忽略 PIPE/HUP，ShizukuRunner 管道断开不会中断安装。
+   - 提权成功率受漏洞触发概率影响。任意 exploit 失败时 setup 会先把日志尾部写入
+     install.log，然后自动重启回干净内核（不再停留等待）；若
+     /data/local/tmp/.cve_miscfops_poison 记录的是当前 boot_id（同 boot 已中毒），
+     setup 会拒绝重试并自动重启。开机后重新执行 setup.sh 即可（每次最多内部尝试
+     3 次）。成功后会看到 SETUP_DONE，并自动软重启。
+   - 管理器 App 保持 zygote seccomp 过滤模式（仅放行 __NR_reboot 用于获取 driver
+     fd），管理器界面 Seccomp 状态显示“过滤模式”；/data/adb/su 提权 shell 仍为
+     Seccomp 0（与 HBN 语义一致）。
 
 3. 软重启后检查：
        sh /sdcard/KernelSU/verify.sh
@@ -111,7 +120,7 @@ SHA256SUMS                    包内文件 SHA-256 清单
 - loader 只在下模块期间把 /sys/module/module/parameters/sig_enforce 关到 N；
   guard（安装阶段和每 boot 的钩子）会恢复为 Y。
 - 最终 ko 按目标固件配置构建：真实 CFI（__cfi_check/.cfi_jt）、__versions
-  129 条 CRC、UND 128 全为导出符号；工具链 build 串为官方 7485623。
+  131 条 CRC、UND 130 全为导出符号；工具链 build 串为官方 7485623。
 - guard 会恢复 /data/adb/ksud 软链、收敛 /data/adb 与 /dev/ksu_hbn 权限、
   用 `huoff` 关闭旧 @wlz_hu_v3 命令通道并保留 root-only @wlz_rw_v1 通道；
   enable_wd 每 10 秒也检查并恢复 ksud 软链。
@@ -153,7 +162,9 @@ SHA256SUMS                    包内文件 SHA-256 清单
 
 五、恢复/错误
 -------------
-- 提权失败：重启后重新执行 setup.sh。
+- 提权失败：setup 通常已自动重启回干净内核；开机后重新执行 setup.sh。
+  若提示 ashmem_misc.fops is poisoned in this boot，说明本次 boot 内已失败并写入
+  中毒标记，不要同 boot 重试，等自动重启完成后再运行 setup.sh。
 - 安装失败在 guard/模块阶段：查看 /sdcard/KernelSU/install.log；临时 root
   通常仍在，可再次执行 setup.sh（若提示 metamodule pending，先普通重启）。
 - 清理时出现 “temporary root is not active”：普通重启后 root 已消失；先

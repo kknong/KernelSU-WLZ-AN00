@@ -43,6 +43,9 @@ aShell 等）执行脚本。所有脚本和二进制都在本目录；不需要 
    - 管理器 App 保持 zygote seccomp 过滤模式（仅放行 __NR_reboot 用于获取 driver
      fd），管理器界面 Seccomp 状态显示“过滤模式”；/data/adb/su 提权 shell 仍为
      Seccomp 0（与 HBN 语义一致）。
+   - 载荷在提权后、加载模块前清零内核 checkroot_ref（SETIDS 计数，16 字节）并回读，
+     输出 "checkroot_ref cleared addr=... bytes=16"；setup.sh 以此为加载硬门禁，
+     未确认则中止并自动重启（对齐 HBN）。
 
 3. 软重启后检查：
        sh /sdcard/KernelSU/verify.sh

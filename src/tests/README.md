@@ -30,5 +30,5 @@ bash src/tests/run_abi_audit.sh
 - 导出符号名：`tools/export_names.txt`
 
 当前最终 ko 已满足真机目标 CFI/CRC 姿态（`verify_ko.py --strict-cfi` 全 PASS；
-`__versions` 129 条真实 CRC、`__cfi_check` + `.cfi_jt` 存在、UND 128 全为导出符号）。
+`__versions` 131 条真实 CRC、`__cfi_check` + `.cfi_jt`（66 项）存在、UND 130 全为导出符号）。
 `--kallsyms` 可额外对照目标 kallsyms 校验导出符号地址（需自行提供 kallsyms 文件）。

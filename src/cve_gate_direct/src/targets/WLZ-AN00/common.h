@@ -278,6 +278,8 @@ int is_direct_ptr(uintptr_t value);
 uint64_t kernel_read64(int fd, uintptr_t target);
 ssize_t kernel_write_data(int fd, uintptr_t target, const void *data, size_t len);
 ssize_t kernel_read_data(int fd, uintptr_t target, void *data, size_t len);
+/* HBN parity: zero checkroot_ref (SETIDS counters) via configfs rw + readback. */
+int checkroot_ref_clear(int fd, FILE *out);
 int repair_fake_fops_llseek(int fd);
 int restore_slide_boot_id(int fd);
 int try_cfi_stage(void);

@@ -1906,6 +1906,13 @@ int try_cfi_stage(void) {
         for (int t = 0; t < 1200 && !pshm->relay_ready; t++) {
           usleep(5000);
         }
+        /* HBN parity: the worker just transitioned AID_SHELL -> uid 0 via
+         * setresgid/setresuid, which bumped the kernel check_root SETIDS
+         * counters.  Zero them and verify by readback before the first
+         * hisecd scan (insmod) can observe a non-zero count. */
+        if (checkroot_ref_clear(fd, NULL) != 0)
+          pr_warning("rootsvc: checkroot_ref clear failed; hisecd SETIDS may "
+                     "flag this boot\n");
         pr_success("rootsvc: ready armed=%d setresgid=%d setgroups=%d recommit=%d "
                    "uid=%u gid=%u relay=%u (stage2 mode, avc path removed)\n",
                    armed, (int)pshm->gid0_sg, (int)pshm->gid0_gr, (int)pshm->gid0_rs,

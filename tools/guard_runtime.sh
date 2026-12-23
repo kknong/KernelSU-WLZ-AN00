@@ -47,8 +47,9 @@
 #       * --rollback / --mode rollback: hot rollback to stock Enforcing;
 #       * --sys-limit PCT (default 120): %sys warning threshold;
 #       * --skip-perms-fix: skip /data/adb & exposure permission repairs;
-#       * if su is unavailable but @wlz_rw_v1 is alive, repair /data/adb via
-#         `hu_rw --rw 'priv su ...'` (HBN holder repair) and force rebind.
+#       * if su is unavailable but the module is loaded, repair /data/adb via
+#         the module su private entry (prctl grant; no holder `priv su`) and
+#         force rebind.
 #     Warnings (avc_ok=0 after avcback, high %sys) exit 2; hard failures exit 3.
 #
 # The trusted su candidates are checked against EXPECTED_SU; this is the
@@ -203,14 +204,52 @@ rw_alive() {
     return 1
 }
 
-# HBN holder repair parity: when /data/adb perms block su, repair through the
-# resident RW channel's `priv su` (HBN: Rw 'priv su chmod 0711 /data/adb'),
-# then force a policy re-anchor because priv su may have touched the policy.
+# HBN guard parity: if su is unavailable but the module is loaded, repair
+# /data/adb via a private module-su entry (prctl kernel grant; no holder
+# `priv su`, which would repeat the HKIP uid transition and bump SETIDS).
+run_module_su_entry() {
+    _cmd=$1
+    for _src in /data/local/tmp/su_trusted /data/local/tmp/su_fdchan "$SU_TRUSTED" "$SU"; do
+        [ -f "$_src" ] || continue
+        [ "$(hash_of "$_src")" = "$EXPECTED_SU" ] || continue
+        _entry=""
+        case "$_src" in
+            /data/local/tmp/*) _entry=$_src ;;
+            *)
+                _entry=/data/local/tmp/.ksu_su_entry
+                rm -f "$_entry" 2>/dev/null
+                if cat "$_src" > "$_entry" 2>/dev/null; then
+                    chmod 0755 "$_entry" 2>/dev/null
+                    chcon "$LBL_SYSTEM" "$_entry" 2>/dev/null
+                else
+                    rm -f "$_entry" 2>/dev/null
+                    continue
+                fi
+                ;;
+        esac
+        _o=$("$_entry" -c "$_cmd; echo __MODULE_SU_OK" 2>&1)
+        [ "$_entry" = "/data/local/tmp/.ksu_su_entry" ] && rm -f "$_entry" 2>/dev/null
+        case "$_o" in
+            *__MODULE_SU_OK*)
+                printf '%s\n' "$_o" | grep -v '^__MODULE_SU_OK$'
+                return 0
+                ;;
+        esac
+    done
+    return 1
+}
+
+# HBN guard parity: repair /data/adb via the module su private entry instead
+# of holder `priv su`, then force a policy re-anchor (same as HBN Invoke-ModuleSu).
 try_rw_permfix() {
-    rw_alive || return 1
-    say "su/perms inaccessible; HBN holder repair via rw priv su"
-    _o=$(rw_cmd "priv su chmod 0711 /data/adb; chmod 0700 /data/adb/ksu 2>/dev/null; chmod 0700 /data/adb/modules 2>/dev/null; chmod 0700 /data/adb/lspd 2>/dev/null; chmod 0700 /data/adb/zygisksu 2>/dev/null; chmod 0700 /data/adb/post-fs-data.d 2>/dev/null; chmod 0700 /data/adb/service.d 2>/dev/null; chmod 0600 /dev/ksu_hbn 2>/dev/null" 2>/dev/null | tr -d '\r')
-    say "rw priv su permfix: $_o"
+    say "su/perms inaccessible; HBN module su private entry permfix (no holder priv su)"
+    _o=$(run_module_su_entry "chmod 0711 /data/adb; chmod 0700 /data/adb/ksu 2>/dev/null; chmod 0700 /data/adb/modules 2>/dev/null; chmod 0700 /data/adb/lspd 2>/dev/null; chmod 0700 /data/adb/zygisksu 2>/dev/null; chmod 0700 /data/adb/post-fs-data.d 2>/dev/null; chmod 0700 /data/adb/service.d 2>/dev/null; chmod 0600 /dev/ksu_hbn 2>/dev/null")
+    _rc=$?
+    if [ "$_rc" -ne 0 ]; then
+        say "module su private entry permfix failed (holder priv su disabled)"
+        return 1
+    fi
+    say "module su permfix: ${_o:-OK}"
     USED_PRIV_SU=1
     return 0
 }
@@ -400,16 +439,10 @@ check_policy_health() {
                 *avc_ok=1*) _avc=1; _done=1 ;;
             esac
         fi
-        if [ "$_done" -eq 0 ] && rw_alive; then
-            say "su avcback did not confirm avc_ok=1; fallback to rw priv avcback"
-            _o=$(rw_cmd 'priv avcback' 2>/dev/null | tr -d '\r')
-            say "rw priv avcback: $_o"
-            if [ -x "$SU" ]; then
-                _o2=$("$SU" --policy-status 2>/dev/null | tr -d '\r')
-                case "$_o2" in
-                    *avc_ok=1*) _avc=1; _done=1 ;;
-                esac
-            fi
+        if [ "$_done" -eq 0 ]; then
+            # HBN parity: do not fall back to holder `priv avcback`; the
+            # module-managed policy path must stay on su --policy-avcback.
+            say "su --policy-avcback did not confirm avc_ok=1; holder priv avcback fallback disabled (HBN parity, avoids re-accumulating SETIDS)"
         fi
         if [ "$_avc" = "1" ]; then
             AVC_RESTORED=1
@@ -601,6 +634,42 @@ stop_hu_socket() {
         _found=0
     done
 }
+
+# --- Huawei STP root status refresh -------------------------------------
+# HBN parity: the exploit payload zeroes checkroot_ref (SETIDS) via the kernel
+# write primitive and verifies it by readback right after the HKIP uid 0
+# transition, before exec/insmod; the module carries no checkroot code.  Here
+# we refresh the STP status table so any stale RISK entry is replaced with
+# SAFE and clear the persisted root-status property.  Zero-write in --check mode.
+neutralize_root_status() {
+    if [ "$MODE" -eq 1 ]; then
+        _rs=$(getprop persist.sys.root.status 2>/dev/null)
+        if [ -n "$_rs" ] && [ "$_rs" != "0" ]; then
+            warn "persist.sys.root.status=$_rs (expected 0; will clear in auto mode)"
+        fi
+        return 0
+    fi
+    if [ -w /proc/kernel_stp ]; then
+        if echo 0xffffffff > /proc/kernel_stp 2>/dev/null; then
+            sleep 1
+            fix "STP root status refreshed (checkroot_ref cleared by payload)"
+        else
+            warn "could not trigger /proc/kernel_stp refresh"
+        fi
+    else
+        warn "/proc/kernel_stp not writable (module not loaded?)"
+    fi
+    if [ "$(getprop persist.sys.root.status 2>/dev/null)" != "0" ]; then
+        if command -v setprop >/dev/null 2>&1; then
+            setprop persist.sys.root.status 0 2>/dev/null && \
+                fix "persist.sys.root.status -> 0" || \
+                warn "setprop persist.sys.root.status 0 failed"
+        else
+            warn "setprop unavailable; persist.sys.root.status not cleared"
+        fi
+    fi
+}
+
 
 harden_backdoor() {
     [ "$NO_BACKDOOR" -eq 1 ] && return
@@ -824,17 +893,32 @@ ensure_ksud_symlink() {
 # masked by a process still executing the old script.
 find_wd_pid() {
     _wd_found=""
-    for _p in /proc/[0-9]*; do
-        [ -r "$_p/cmdline" ] || continue
-        _pc=$(tr '\0' ' ' < "$_p/cmdline" 2>/dev/null)
-        case "$_pc" in
-            *guard_runtime*|*enable_wd.pid*) continue ;;
-            *enable_wd.sh*)
-                _wd_found=${_p##*/}
-                break
+    # Prefer the watchdog's own pid file: scanning every /proc/<pid>/cmdline
+    # can block on a process that exits mid-read (seen on the WLZ kernel).
+    if [ -r "$KBIN/enable_wd.pid" ]; then
+        _p=$(tr -d ' \r\n' < "$KBIN/enable_wd.pid" 2>/dev/null)
+        case "$_p" in
+            ''|*[!0-9]*) ;;
+            *)
+                if [ -r "/proc/$_p/cmdline" ]; then
+                    _pc=$(tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null)
+                    case "$_pc" in
+                        *enable_wd.sh*) _wd_found=$_p; return ;;
+                    esac
+                fi
                 ;;
         esac
-    done
+    fi
+    _p=$(ps -A -o PID,ARGS 2>/dev/null | while read -r _pid _args; do
+        case "$_args" in
+            *guard_runtime*|*enable_wd.pid*) continue ;;
+            *enable_wd.sh*) echo "$_pid"; break ;;
+        esac
+    done)
+    case "$_p" in
+        ''|*[!0-9]*) _wd_found="" ;;
+        *) _wd_found=$_p ;;
+    esac
 }
 
 ensure_enable_watchdog() {
@@ -1251,6 +1335,9 @@ ensure_enable_watchdog
 
 # --- close the legacy exploit helper channel, keep @wlz_rw_v1 alive ---
 harden_backdoor
+
+# --- Huawei STP / security-center root-status neutralization ---
+neutralize_root_status
 
 # --- managed SELinux policy health (last: needs working su / RW channel) ---
 check_policy_health

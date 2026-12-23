@@ -2,12 +2,22 @@
 
 > 设备：HUAWEI nova 6 5G（WLZ-AN00，Kirin 990）/ HarmonyOS 4.2.0.121 / Linux 5.10.43 arm64
 > 性质：本机内存级 KernelSU 方案（免解锁 Bootloader、不刷写分区，重启即恢复原厂状态）。
-> 状态：最终基线已通过真机一键包全流程回归（clean → setup → verify → guard/rollback → clean）。
+> 状态：最终基线已通过真机一键包全流程回归（clean → setup → verify → guard/rollback → clean）；
+> 2026-12-23 真机复核 `SETUP_DONE` / `VERIFY_OK`，STP `stpinfo=896:0:1:0:setids`、
+> `persist.sys.root.status=0`。
 
 ## 1. 当前能力
 
 - **提权与加载链**：CVE-2026-43499 载荷（`cve_gate.so`）+ 定制内核模块（`kernelsu.ko`）
   + `load_ko` 加载器；UND 130 个符号全部为导出符号，保留真实 `__versions` CRC（131 条）。
+- **syscall hook（对齐 HBN）**：仅使用 `sys_enter` tracepoint
+  （`tracepoint_probe_register_prio(..., INT_MIN)`）完成管理器 fd 注入与 su 路径重定向，
+  **不再改写 syscall 表槽位**；事件桥、LSM hook、`selinux_hide` 与 `__nocfi` wrapper 残留已移除，
+  全树 `__nocfi` 仅剩 `do_execveat_common` 包装。
+- **SETIDS 隐藏（对齐 HBN `f657713`）**：载荷在提权后（rootsvc worker 与 RW `priv su`）用
+  configfs 内核写原语把 `checkroot_ref`（4×u32，16 字节）清零并回读校验，输出
+  `checkroot_ref cleared addr=… bytes=16`；`setup.sh` / `publish_fdchan.sh` 以此为加载硬门禁，
+  未确认即中止并自动重启。内核模块本身不含 checkroot 逻辑（与 HBN 一致）。
 - **提权稳健性（WLZ）**：假 fops 载体改用备用 misc 设备 `/dev/uhid`
   （`UHID_MISC_FOPS`/`UHID_FOPS`），失败只影响 `/dev/uhid`，不再弄坏 `/dev/ashmem`；
   假页捕获缺失（step4 precheck ENOTTY）走安全重试（最多 4 次）。`setup.sh` 保留
@@ -182,34 +192,42 @@ python3 tools/verify_ko.py bin/ksu_wlz_bitmap_fdchan.ko --strict-cfi \
   已追平 HBN；差异主要在架构路线（完整 KernelSU fork vs 精简自定义 ko）与平台约束
   （WLZ 开启 `HARDENED_USERCOPY`，RW 通道不直接操作 task/cred slab）。
 
-## 6. 完整性核验（2026-12-22 更新）
+## 6. 完整性核验（2026-12-23 更新）
 
-- 源码快照：`src/kmod` 91 个源文件与最终构建树一一对应，无缺失；
-  `src/cve_gate_direct` 的 `build.sh` 输入（13 个源文件 + `build/embed/{hu_arm64,cve_exp64_arm64}`）
-  与 `loader` 源文件齐全。
+- 源码快照：`src/kmod` 92 个源文件/头文件（另有 `Kbuild`/`Kconfig`/`LICENSE`/构建脚本）
+  与最终构建树一一对应，无缺失；`src/cve_gate_direct` 的 `build.sh` 输入（13 个源文件 +
+  `build/embed/{hu_arm64,cve_exp64_arm64}`）与 `loader` 源文件齐全。
 - host 单测：`bash src/tests/run_host_tests.sh` 4 组全部 PASS。
 - ABI/CFI 审计：`python3 tools/verify_ko.py bin/ksu_wlz_bitmap_fdchan.ko --strict-cfi`
   [1]–[7] 全 PASS（imports=130、forbidden=0、exports=130/130、`__versions`=131、
   `__cfi_check` + `.cfi_jt` 66）。
 - 最终产物哈希（`bin/` 与 `release_sdcard/bin/` 字节一致）：
-  - `cve_gate.so` sha256 `089063ac3a7253cfc94823fae13b1ed7a091212541ebb28895e7c62c447b5e0d`
+  - `cve_gate.so` sha256 `b0401e0fd0d53455a81d566f722d1585c17c3cc0ae98199910c3303b837022c3`
   - `kernelsu.ko` sha256 `438858e4a3679dbb5db5ab6f10fc04218e7618afa77f616b2420edce29d22473`
   - `su_fdchan` sha256 `933cd22ae66a309348ab7ac509ea892170d45541e852a26e0dfae9ded421d4ee`
   - `load_ko` sha256 `731b63752d031da881ea3a1770ee5f2a1195f4cc263193e0757dfe7fbe50ce04`
-  - `guard_runtime.sh` sha256 `b24f4cb665c3eb238cde6583eb6214b4b3c3c0a742d813ad3cd8fcac51ba5f51`
+  - `ksud_wrapper_fdchan` sha256 `fa1f7b57db6d2fe5011ecdd5ece49543521a484e546397511689cb57b1d55949`
+  - `ksud_3.3.2_uapi7` sha256 `08f891d2a58e530458d9ee0554734a351449a9b9b5929fe30287fc728b133bc4`
+  - `guard_runtime.sh`（`tools/` 与 `release_sdcard/bin/` 一致）sha256
+    `093dfd63674b081becd8d1141d91277a984c59977e11f077fe3d9586439d220e`
+  - `release_sdcard/setup.sh` sha256 `6863bc6b2ec49e1d1498122eb8d7f08bc37574f235108381dfa67aa8ef4e9df7`
+  - `release_sdcard/verify.sh` sha256 `2745597edb3e18b0fc15108f6f237601a1e74b352c5db85d23c847a6ead1695a`
   - `module/LSPosed-2.2.3.zip` sha256 `1851c6e7a7decdb08620ee51377c2afc7051facfcd9a31d385bc7f8097190d31`
   - `managers/LSPosed-manager.apk` sha256 `76bc6f3ea3afc1e4165a5d1a5725a0160a7f9b99b39b84d96b0af6dbbc0701e2`
-  - `release_sdcard/setup.sh` sha256 `e0097d8e843562dd82fdb48b3e77484423af33c7a4c677b163357cb29aaf4722`
 - 2026-12-19：LSPosed 由 2.2.2 (7954) 升级为 2.2.3 (7982)，真机 `VERIFY_OK`（详见
-  `docs/LSPosed试验记录.md` 顶部更新与交接 §11.42）。
-- 2026-12-19：提权载荷改用备用 `/dev/uhid` 假 fops 载体并加入假页缺失安全重试；
-  `setup.sh` 增加同 boot 中毒守卫、失败自动重启与 `PIPE/HUP` 忽略；真机
-  Dirty2Adb → ShizukuRunner 全链路 `SETUP_DONE` / `VERIFY_OK`。
-- 2026-12-21：管理器 App 保持 seccomp 过滤模式（`action_cache` 放行 `__NR_reboot`），
-  管理器 UI 显示“过滤模式”；`su` 提权仍清理 seccomp。真机 `VERIFY_OK`。
-- `release_sdcard/SHA256SUMS` 全项 `sha256sum -c` 通过；项目内无残留
-  `*.bak*`/`*.pre_*`/`*.o`/`*.cmd`/`*.png`/`*.log`。
-- 清理状态：`6_Root/Source`、`6_Root/workdir` 已删除；项目目录约 116MB（约 200 个文件）。
+  `docs/LSPosed试验记录.md` 顶部更新）。
+- 2026-12-22：提权载荷改用备用 `/dev/uhid` 假 fops 载体并加入假页缺失安全重试；
+  `setup.sh` 增加同 boot 中毒守卫、失败自动重启与 `PIPE/HUP` 忽略；管理器 App 保持
+  seccomp 过滤模式（`action_cache` 放行 `__NR_reboot`），`su` 提权仍清理 seccomp。
+- 2026-12-23：syscall hook 切为纯 `sys_enter` tracepoint（不改 syscall 表）；载荷增加
+  `checkroot_ref`（SETIDS）清零 + 回读，并在 `setup.sh` / `publish_fdchan.sh` 作为加载硬门禁；
+  真机复核 `SETUP_DONE` / `VERIFY_OK`，`stpinfo=896:0:1:0:setids`、`persist.sys.root.status=0`，
+  支付保护中心显示“手机未root”。
+- `release_sdcard/SHA256SUMS` 全项 `sha256sum -c` 通过；仓库跟踪内容中无 `source/`、`evidence/`、
+  截图、日志、构建中间产物等残留；本地最终产物 `bin/`、`release_sdcard/{bin,managers,module}`、
+  `SHA256SUMS` 按 `.gitignore` 仅保留在磁盘、不入库。
+- 清理状态：`6_Root/Source`、`6_Root/workdir` 已删除；step11 实验归档移至仓库外
+  `方案/KernelSU_archive/hbn_step11_20261223`；仓库跟踪 185 个文件。
 
 ## 7. 安全声明与许可
 

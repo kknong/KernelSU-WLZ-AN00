@@ -34,6 +34,16 @@ echo "$OUT" | grep -iE "exploit completed|slide=" | tail -5 | tee -a "$LOG"
 i=0
 while [ $i -lt 30 ]; do [ -x "$HU" ] && break; sleep 1; i=$((i+1)); done
 [ -x "$HU" ] || { say "提权失败（reboot 后重试）"; exit 2; }
+
+# HBN parity gate: payload must have cleared checkroot_ref (SETIDS) with
+# readback before exec/insmod; refuse to load the module otherwise.
+if ! printf '%s\n' "$OUT" | grep -q 'checkroot_ref cleared'; then
+  printf '%s\n' "$OUT" | grep -iE 'checkroot_ref|rootsvc: worker|rootsvc: ready' | tail -8 | tee -a "$LOG"
+  say "FATAL: checkroot_ref clear not confirmed (SETIDS); aborting load"
+  exit 2
+fi
+printf '%s\n' "$OUT" | grep -o 'checkroot_ref cleared[^\r]*' | tail -1 | tee -a "$LOG"
+
 SLIDE=$(grep -o 'slide=[0-9a-f]*' $T/last_publish_fdchan.log | tail -1 | cut -d= -f2)
 
 if [ -z "$SLIDE" ]; then

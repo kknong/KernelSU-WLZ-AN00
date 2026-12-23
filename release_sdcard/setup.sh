@@ -193,6 +193,19 @@ if [ "$LOADED" -eq 0 ]; then
         die "exploit failed and auto-reboot did not run; power-cycle the phone manually"
     fi
 
+    # HBN parity gate: the payload must have cleared checkroot_ref (SETIDS
+    # counters) with readback verification right after the HKIP uid 0
+    # transition, before exec/insmod.  Refuse to load the module otherwise.
+    if ! printf '%s\n' "$OUT" | grep -q 'checkroot_ref cleared'; then
+        printf '%s\n' "$OUT" | grep -iE 'checkroot_ref|rootsvc: worker|rootsvc: ready' | tail -8 | tee -a "$LOG"
+        say "FATAL: exploit did not confirm checkroot_ref cleared (SETIDS); auto-rebooting clean."
+        sync
+        (reboot 2>/dev/null || svc power reboot 2>/dev/null) || true
+        sleep 5
+        die "checkroot_ref clear not confirmed; rerun setup.sh after reboot"
+    fi
+    printf '%s\n' "$OUT" | grep -o 'checkroot_ref cleared[^\r]*' | tail -1 | tee -a "$LOG"
+
     SLIDE=$(printf '%s\n' "$OUT" | grep -o 'slide=[0-9a-f]*' | tail -1 | cut -d= -f2)
     if [ -z "$SLIDE" ]; then
         say "slide missing in exploit log; trying kallsyms fallback"
